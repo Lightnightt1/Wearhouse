@@ -929,7 +929,21 @@ function chooseSerialColumn(rows) {
   return {column:best,skipHeader:false};
 }
 
-function serialsFromSpreadsheet(rows) {
+function serialsFromSpreadsheet(input) {
+  // read-excel-file v8/v9 may return an array of sheets [{sheet, data: [[...], ...]}]
+  // instead of a direct array of rows. Both shapes are supported.
+  let rows = input;
+  if (Array.isArray(rows) && rows.length && !Array.isArray(rows[0])) {
+    const sheet = rows.find(s => s && Array.isArray(s.data) &&
+      s.data.some(r => Array.isArray(r) && r.some(v => String(v ?? '').trim()))) ||
+      rows.find(s => s && Array.isArray(s.data));
+    if (sheet) rows = sheet.data;
+  }
+  if (rows && !Array.isArray(rows)) rows = rows.data ?? rows.rows;
+  if (!Array.isArray(rows) || rows.some(r => !Array.isArray(r))) {
+    throw Error('Could not recognize Excel rows. Save the file as .xlsx or CSV and try again.');
+  }
+  rows = rows.filter(r => r.some(v => String(v ?? '').trim()));
   if(!rows.length) throw Error('The file contains no rows.');
   const {column,skipHeader} = chooseSerialColumn(rows);
   const items = rows.slice(skipHeader?1:0).map(r=>normaliseBulkSerial(r[column])).filter(Boolean);

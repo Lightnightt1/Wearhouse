@@ -2234,34 +2234,30 @@ html, body {
   .sidebar .brand-caption { font-size: 9.5px; }
 }
 
-/* Place admin-only Add Item action under the inventory intro. */
-.inventory-add-action{margin-top:12px;display:flex;justify-content:flex-start}
-
-/* Serial Numbers: match the visual scale of the other management pages. */
-.serial-manager-stats { margin-bottom: 18px; gap: 17px; }
-.serial-manager-stats .stat { min-height: 135px; padding: 21px 23px; }
-.serial-manager-stats .stat small { font-size: 12px; }
-.serial-manager-stats .stat b { font-size: 36px; margin: 12px 0 7px; }
-.serial-manager-stats .stat span { font-size: 11px; }
-.serial-manager-panel { padding: 23px 25px; }
-.serial-manager-panel > .head { align-items: center; margin-bottom: 19px; }
-.serial-manager-panel .head h2 { font-size: 21px; margin-top: 8px; }
-.serial-manager-panel .section-label { font-size: 10px; }
-.serial-manager-panel .filters { gap: 10px; }
-.serial-manager-panel .filters .search,
-.serial-manager-panel .filters select { height: 42px; font-size: 12px; }
-.serial-manager-list .item.admin-row { min-height: 76px; padding: 15px 2px; gap: 15px; }
-.serial-manager-list .serial-icon { width: 44px; height: 44px; flex: 0 0 44px; font-size: 19px; border-radius: 13px; }
-.serial-manager-list .itemmain b { font-size: 14px; line-height: 1.4; }
-.serial-manager-list .itemmain span { font-size: 11px; line-height: 1.5; margin-top: 5px; }
-.serial-manager-list .smallbtn { font-size: 11px; min-height: 37px; padding: 9px 13px; }
-.serial-manager-list .pill { font-size: 11px; padding: 9px 12px; }
-@media (max-width: 700px) {
-  .serial-manager-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .serial-manager-stats .stat { min-height: 115px; padding: 16px; }
-  .serial-manager-panel { padding: 17px; }
-  .serial-manager-panel > .head { align-items: flex-start; }
-  .serial-manager-panel .filters { width: 100%; }
-  .serial-manager-panel .filters .search { min-width: 0; flex: 1 1 170px; }
-  .serial-manager-list .item.admin-row { gap: 10px; }
+/* Bulk serial import — integrated in the existing Wearhouse glass dialog. */
+.bulk-serial-tools {
+  margin:16px 0 18px; padding:14px; border-radius:16px;
+  border:1px solid var(--glow-line,rgba(158,245,231,.3));
+  background:linear-gradient(140deg,rgba(21,90,98,.35),rgba(1,32,40,.26));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 0 22px var(--glow-faint,rgba(141,250,234,.08));
 }
+.bulk-serial-heading,.bulk-review-heading {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.bulk-serial-heading strong,.bulk-review-heading strong{color:var(--text-color,#effffd);font-size:14px}
+.bulk-serial-tools .field-note{line-height:1.5}
+.bulk-import-choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.bulk-file-label{cursor:pointer;display:flex;justify-content:center;align-items:center;text-align:center;min-height:38px;padding:9px 8px!important;white-space:normal}
+.bulk-import-choices .smallbtn{background:rgba(142,251,232,.1)!important;border:1px solid rgba(170,245,235,.38)!important;color:#edfffc!important}
+.bulk-file-label:focus-within{outline:2px solid #bbfff0;outline-offset:2px}
+.bulk-paste-label{display:block;color:var(--text-color,#ecffff);font-size:12px;font-weight:600;margin:8px 0}
+.bulk-paste-label textarea,.bulk-review textarea{width:100%;margin:7px 0 0!important;min-height:80px;resize:vertical;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace!important;letter-spacing:.02em;color:var(--text-color,#f2ffff)}
+.bulk-preview-action{width:100%;margin-top:8px;padding:10px!important}
+.bulk-status{margin:9px 0!important;min-height:18px;white-space:normal;overflow-wrap:anywhere}
+.bulk-status.error-text{color:#ffc4b8!important}
+.bulk-review{margin-top:12px;padding-top:12px;border-top:1px solid rgba(178,249,237,.22)}
+.bulk-review.hidden{display:none!important}
+.bulk-review-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.bulk-review-actions .smallbtn{flex:1;padding:11px 8px!important}
+.bulk-apply{background:rgba(146,255,235,.24)!important;border-color:rgba(165,255,239,.65)!important}
+.bulk-help{opacity:.88}
+@media(max-width:520px){.bulk-import-choices{grid-template-columns:1fr}.bulk-serial-tools{padding:12px}.bulk-file-label{min-height:44px}}
+.bulk-file-label input[type="file"] {display:none!important}

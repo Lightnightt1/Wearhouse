@@ -533,7 +533,7 @@ function inventory() {
   const cats = [...new Set(products.map(p => p.category).filter(Boolean))].sort();
   const locs = [...new Set(products.map(p => p.location).filter(Boolean))].sort();
   view.innerHTML = `
-    <section class="hero compact"><span class="eyebrow">LIVE INVENTORY</span><h1>What we<br><em>have.</em></h1><p>Search current warehouse stock by product, category or location.</p>${isAdmin ? `<div class="inventory-add-action"><button type="button" class="primary" onclick="openAdd()">＋ Add Item</button></div>` : ''}</section>
+    <section class="hero compact"><span class="eyebrow">LIVE INVENTORY</span><h1>What we<br><em>have.</em></h1><p>Search current warehouse stock by product, category or location.</p></section>
     <section class="panel glass inventory-panel">
       <div class="head wrap"><div><small class="section-label">CATALOG</small><h2>All items <span class="muted">${products.length} products</span></h2></div>
       <div class="filters"><input id="filter" class="search" placeholder="Search inventory…"><select id="catFilter"><option value="">All categories</option>${cats.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select><select id="locFilter"><option value="">All locations</option>${locs.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div></div>
@@ -638,7 +638,7 @@ function serialManager() {
   const available = serials.filter(s => s.status === 'available').length;
   const reserved = serials.filter(s => ['reserved', 'out_for_delivery'].includes(s.status)).length;
   const delivered = serials.filter(s => s.status === 'delivered').length;
-  view.innerHTML = `<section class="hero compact"><span class="eyebrow">ADMIN · PHYSICAL STOCK</span><h1>Serial<br><em>manager.</em></h1><p>Track the exact physical unit used in every delivery.</p><div class="hero-actions"><button class="primary" onclick="openSerialDialog()">＋ Add serial</button></div></section><section class="stats serial-manager-stats"><div class="stat glass"><small>Total serials</small><b>${serials.length}</b><span>physical units</span></div><div class="stat glass"><small>Available</small><b>${available}</b><span>ready</span></div><div class="stat glass"><small>Reserved / out</small><b>${reserved}</b><span>active delivery</span></div><div class="stat glass"><small>Delivered</small><b>${delivered}</b><span>completed units</span></div></section><section class="panel glass serial-manager-panel"><div class="head wrap"><div><small class="section-label">SERIAL INVENTORY</small><h2>Physical units</h2></div><div class="filters"><input id="serialFilter" class="search" placeholder="Search serial or product…"><select id="serialStatus"><option value="">All statuses</option><option value="available">Available</option><option value="reserved">Reserved</option><option value="out_for_delivery">Out for delivery</option><option value="delivered">Delivered</option></select></div></div><div id="serialList" class="serial-manager-list">${serialRows(serials)}</div></section>`;
+  view.innerHTML = `<section class="hero compact"><span class="eyebrow">ADMIN · PHYSICAL STOCK</span><h1>Serial<br><em>manager.</em></h1><p>Track the exact physical unit used in every delivery.</p><div class="hero-actions"><button class="primary" onclick="openSerialDialog()">＋ Add serial</button></div></section><section class="stats"><div class="stat glass"><small>Total serials</small><b>${serials.length}</b><span>physical units</span></div><div class="stat glass"><small>Available</small><b>${available}</b><span>ready</span></div><div class="stat glass"><small>Reserved / out</small><b>${reserved}</b><span>active delivery</span></div><div class="stat glass"><small>Delivered</small><b>${delivered}</b><span>completed units</span></div></section><section class="panel glass"><div class="head wrap"><div><small class="section-label">SERIAL INVENTORY</small><h2>Physical units</h2></div><div class="filters"><input id="serialFilter" class="search" placeholder="Search serial or product…"><select id="serialStatus"><option value="">All statuses</option><option value="available">Available</option><option value="reserved">Reserved</option><option value="out_for_delivery">Out for delivery</option><option value="delivered">Delivered</option></select></div></div><div id="serialList">${serialRows(serials)}</div></section>`;
   const apply = () => {
     const q = ($('serialFilter')?.value || '').toLowerCase();
     const s = $('serialStatus')?.value || '';
@@ -854,8 +854,327 @@ function adjustEditSerialQuantity() {
   }
 }
 
+// Bulk serials: file import and OCR are review-only until the manager saves the item.
+let bulkImportEpoch = 0;
+let bulkPdfModulePromise = null;
+const BULK_MAX_ROWS = 1000;
+const BULK_MAX_FILE_BYTES = 15 * 1024 * 1024;
+
+function resetBulkImport() {
+  bulkImportEpoch += 1;
+  if ($('bulkExcelFile')) $('bulkExcelFile').value = '';
+  if ($('bulkDocumentFile')) $('bulkDocumentFile').value = '';
+  if ($('bulkSerialPaste')) $('bulkSerialPaste').value = '';
+  if ($('bulkReviewText')) $('bulkReviewText').value = '';
+  if ($('bulkImportStatus')) $('bulkImportStatus').textContent = '';
+  $('bulkSerialReview')?.classList.add('hidden');
+}
+
+function setBulkStatus(text, isError = false) {
+  const node = $('bulkImportStatus');
+  if (!node) return;
+  node.textContent = text;
+  node.classList.toggle('error-text', isError);
+}
+
+function normaliseBulkSerial(value) {
+  return String(value ?? '').trim().replace(/^["'`]+|["'`]+$/g, '').trim();
+}
+
+function bulkSplitLines(raw) {
+  return String(raw || '').split(/[\r\n,;\t]+/g).map(normaliseBulkSerial).filter(Boolean);
+}
+
+function parseCsvTable(text) {
+  const input = String(text || '').replace(/^\uFEFF/, '');
+  const lines = input.split(/\r?\n/).filter(x => x.trim());
+  if (!lines.length) return [];
+  const first = lines[0];
+  const delimiter = ['\t', ',', ';'].sort((a,b) => first.split(b).length - first.split(a).length)[0];
+  const out = []; let row = [], cell = '', quoted = false;
+  for (let i=0; i<input.length; i++) {
+    const c = input[i];
+    if (c === '"') {
+      if (quoted && input[i+1] === '"') { cell += '"'; i++; }
+      else quoted = !quoted;
+    } else if (!quoted && c === delimiter) { row.push(cell); cell=''; }
+    else if (!quoted && (c === '\n' || c === '\r')) {
+      if (c === '\r' && input[i+1] === '\n') i++;
+      row.push(cell); if (row.some(s => String(s).trim())) out.push(row);
+      row=[]; cell='';
+    } else cell+=c;
+  }
+  row.push(cell); if (row.some(s=>String(s).trim())) out.push(row);
+  return out;
+}
+
+function chooseSerialColumn(rows) {
+  const head = (rows[0] || []).map(x=>String(x ?? '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g,''));
+  const known = /^(serial(number|no|numbers)?|serialid|sn|imei|macaddress|serialnumber|\u0633\u064a\u0631\u064a\u0627\u0644|\u0627\u0644\u0633\u064a\u0631\u064a\u0627\u0644)$/i;
+  const explicit = head.findIndex(c=>known.test(c));
+  if (explicit>=0) return {column:explicit,skipHeader:true};
+  if (!rows.length || (rows[0] || []).length<=1) return {column:0,skipHeader:false};
+  const cols = Math.max(...rows.slice(0,20).map(r=>r.length));
+  let best=0,bestScore=-1;
+  for (let col=0;col<cols;col++) {
+    let score=0;
+    for(const r of rows.slice(0,20)) {
+      const v=normaliseBulkSerial(r[col]);
+      if (/^[a-z0-9._\-/]{5,120}$/i.test(v) && /\d/.test(v)) score+=2;
+      else if (/^[a-z0-9._\-/]{4,120}$/i.test(v)) score+=1;
+      if (/^\d{1,3}$/.test(v)) score-=2; // Typically a row index/quantity.
+    }
+    if(score>bestScore){best=col;bestScore=score;}
+  }
+  return {column:best,skipHeader:false};
+}
+
+function serialsFromSpreadsheet(rows) {
+  if(!rows.length) throw Error('The file contains no rows.');
+  const {column,skipHeader} = chooseSerialColumn(rows);
+  const items = rows.slice(skipHeader?1:0).map(r=>normaliseBulkSerial(r[column])).filter(Boolean);
+  if(!items.length) throw Error('No serial numbers found. Use a "Serial Number" column in Excel.');
+  return {items, note:`Selected column ${column+1}${skipHeader?' (Serial Number header)':''}. Format serial columns as Text in Excel to preserve leading zeros.`};
+}
+
+function bulkIsValid(value) {
+  return value.length>0 && value.length<=120 && !/\s/.test(value);
+}
+
+function uniqueBulk(items) {
+  const seen = new Set(); let duplicateCount=0, invalidCount=0;
+  const valid=[];
+  for(const item of items) {
+    const serial=normaliseBulkSerial(item);
+    if(!bulkIsValid(serial)){invalidCount++;continue;}
+    const key=serial.toUpperCase();
+    if(seen.has(key)){duplicateCount++;continue;}
+    seen.add(key);valid.push(serial);
+  }
+  return {items:valid,duplicateCount,invalidCount};
+}
+
+function showBulkSerialPreview(rawItems, source, extra='') {
+  const batch=uniqueBulk(rawItems);
+  if (!batch.items.length) {
+    setBulkStatus(`${source}: no serial numbers detected. Paste or enter serials manually.`,true);
+    return;
+  }
+  $('bulkReviewText').value=batch.items.join('\n');
+  $('bulkSerialReview').classList.remove('hidden');
+  $('bulkReviewCount').textContent=`${batch.items.length} detected`;
+  const notes=[];
+  if(batch.duplicateCount) notes.push(`${batch.duplicateCount} duplicated entries skipped`);
+  if(batch.invalidCount) notes.push(`${batch.invalidCount} invalid/empty entries skipped`);
+  if(extra) notes.push(extra);
+  setBulkStatus(`${source}: ${batch.items.length} serial(s) ready for review.${notes.length?' '+notes.join('; '):''}`);
+  $('bulkSerialReview').scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+
+function previewPastedSerials() {
+  if (!isAdmin) return;
+  const raw = $('bulkSerialPaste')?.value||'';
+  if(!raw.trim()) return setBulkStatus('Paste serial numbers first, one per line.',true);
+  showBulkSerialPreview(bulkSplitLines(raw),'Pasted list');
+}
+
+function updateBulkReviewCount() {
+  const items=uniqueBulk(bulkSplitLines($('bulkReviewText')?.value || ''));
+  if ($('bulkReviewCount')) $('bulkReviewCount').textContent=`${items.items.length} ready`;
+}
+
+function applyReviewedSerials() {
+  if (!isAdmin) return;
+  const fromReview = uniqueBulk(bulkSplitLines($('bulkReviewText')?.value||''));
+  if (!fromReview.items.length) return setBulkStatus('No valid serial numbers in the review list.',true);
+  const existingInApp = new Set(serials.map(s=>String(s.serial_number||'').trim().toUpperCase()));
+  const inCurrent = $('productId')?.value
+    ? editingSerialRows.filter(r=>r.serial_number.trim()).map(r=>r.serial_number.toUpperCase())
+    : parseProductSerials().map(s=>s.toUpperCase());
+  const included=new Set(inCurrent);
+  const toAdd=[]; let skipped=0;
+  for(const serial of fromReview.items) {
+    const key=serial.toUpperCase();
+    if(included.has(key) || existingInApp.has(key)) {skipped++;continue;}
+    included.add(key); toAdd.push(serial);
+  }
+  if(!toAdd.length) return setBulkStatus(`All reviewed serials already exist or are duplicates (${skipped} skipped).`,true);
+  if($('productId')?.value) {
+    const availableBlank = editingSerialRows.filter(r=>!r.locked && !r.serial_number.trim());
+    const appendCount = Math.max(0,toAdd.length-availableBlank.length);
+    if(editingSerialRows.length+appendCount>BULK_MAX_ROWS)
+      return setBulkStatus(`Too many serials. Limit is ${BULK_MAX_ROWS} serial rows per product edit.`,true);
+    for(let i=0;i<toAdd.length;i++) {
+      if(i<availableBlank.length) availableBlank[i].serial_number=toAdd[i];
+      else editingSerialRows.push({id:null,serial_number:toAdd[i],status:'available',locked:false});
+    }
+    renderEditSerialRows();
+  } else {
+    const existing=parseProductSerials();
+    if(existing.length+toAdd.length>BULK_MAX_ROWS)
+      return setBulkStatus(`Too many serials. Limit is ${BULK_MAX_ROWS} for one import.`,true);
+    $('pSerials').value=[...existing,...toAdd].join('\n');
+    syncProductQuantityFromSerials();
+  }
+  $('bulkSerialReview').classList.add('hidden');
+  setBulkStatus(`Added ${toAdd.length} serial(s) to the item${skipped?`; skipped ${skipped} existing/duplicates`:''}. Click Save item to save them.`);
+  toast(`${toAdd.length} serial(s) staged. Save the item to confirm.`);
+}
+
+function cancelBulkReview() {
+  $('bulkSerialReview')?.classList.add('hidden');
+  if ($('bulkReviewText')) $('bulkReviewText').value='';
+  setBulkStatus('Import preview cleared. No serials changed.');
+}
+
+function loadExternalScriptOnce(src, globalName) {
+  if(window[globalName]) return Promise.resolve();
+  window.__wearhouseScripts=window.__wearhouseScripts||{};
+  if(window.__wearhouseScripts[src]) return window.__wearhouseScripts[src];
+  const promise=new Promise((resolve,reject)=>{
+    const el=document.createElement('script');el.src=src;el.async=true;
+    el.onload=()=>window[globalName]?resolve():reject(Error(`${globalName} did not load`));
+    el.onerror=()=>reject(Error('Could not load the file reader. Check your connection.'));
+    document.head.appendChild(el);
+  });
+  window.__wearhouseScripts[src]=promise.catch(err=>{delete window.__wearhouseScripts[src];throw err;});
+  return window.__wearhouseScripts[src];
+}
+
+async function parseExcelImport(file) {
+  const name=file.name.toLowerCase();
+  if(name.endsWith('.csv')) {
+    const text=await file.text();
+    return serialsFromSpreadsheet(parseCsvTable(text));
+  }
+  if(!name.endsWith('.xlsx')) throw Error('Choose an .xlsx or .csv file (old .xls files should be saved as .xlsx first).');
+  await loadExternalScriptOnce('https://cdn.jsdelivr.net/npm/read-excel-file@9.3.12/bundle/read-excel-file.min.js','readXlsxFile');
+  const rows=await window.readXlsxFile(file);
+  return serialsFromSpreadsheet(rows);
+}
+
+function extractDocumentSerials(text) {
+  const result=[];
+  const lines=String(text||'').split(/[\r\n]+/).map(x=>x.trim()).filter(Boolean);
+  const label=/(?:serial(?:\s*(?:number|no\.?|#|id))?|s\s*[/\\-]\s*n|imei|mac(?:\s*address)?|\u0633\u064a\u0631\u064a\u0627\u0644|\u0631\u0642\u0645\s*\u0627\u0644\u062c\u0647\u0627\u0632)/i;
+  for(const line of lines) {
+    const clean=line.replace(/[|]+/g,' ').trim();
+    const labeled=label.exec(clean);
+    if(labeled) {
+      const right=clean.slice(labeled.index+labeled[0].length).replace(/^\s*[:#=.-]+\s*/, '');
+      const tokens=right.match(/[A-Z0-9][A-Z0-9_.\-/]{3,119}/ig)||[];
+      for(const value of tokens){if(/\d/.test(value))result.push(value);}
+      continue;
+    }
+    // One clear serial per line is a safe default; do not silently guess from prose.
+    if(/^[A-Z0-9][A-Z0-9_.\-/]{4,119}$/i.test(clean) && /\d/.test(clean) && !/^\d{1,3}$/.test(clean))
+      result.push(clean);
+    // Common scanned table: "1     SN12345678".
+    else if(/^\d{1,3}[\s\t|]+[A-Z0-9][A-Z0-9_.\-/]{4,119}$/i.test(clean))
+      result.push(clean.replace(/^\d{1,3}[\s\t|]+/,''));
+  }
+  return uniqueBulk(result).items;
+}
+
+async function getBulkPdfJs() {
+  if(!bulkPdfModulePromise) {
+    bulkPdfModulePromise=import('https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.min.mjs').catch(e=>{bulkPdfModulePromise=null;throw e;});
+  }
+  const pdf = await bulkPdfModulePromise;
+  pdf.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs';
+  return pdf;
+}
+
+async function createLocalOcrWorker() {
+  await loadExternalScriptOnce('https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js','Tesseract');
+  return window.Tesseract.createWorker('eng');
+}
+
+async function ocrCanvasOrImage(image, existingWorker=null) {
+  const owned=!existingWorker;
+  const worker=existingWorker || await createLocalOcrWorker();
+  try {
+    const result=await worker.recognize(image);
+    return result?.data?.text||'';
+  } finally { if(owned) await worker.terminate(); }
+}
+
+async function parseDocumentImport(file, epoch) {
+  const ext=file.name.toLowerCase().split('.').pop();
+  if(ext!=='pdf' && !['jpg','jpeg','png','webp'].includes(ext))
+    throw Error('Select a PDF or image (JPG, PNG, WEBP).');
+  if(ext!=='pdf') {
+    setBulkStatus('Reading text from image locally in your browser…');
+    const output=await ocrCanvasOrImage(file);
+    return {items:extractDocumentSerials(output),raw:output,note:'Photo recognition can confuse 0/O and 1/I. Verify all serial numbers.'};
+  }
+  setBulkStatus('Reading PDF text…');
+  const pdfjs=await getBulkPdfJs();
+  const documentTask=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false});
+  let pdf,ocrWorker;
+  try {
+    pdf=await documentTask.promise;
+    if(pdf.numPages>12) throw Error('PDF too long: import up to 12 pages at a time.');
+    const results=[];const rawPages=[];
+    for(let i=1;i<=pdf.numPages;i++) {
+      if(epoch!==bulkImportEpoch) throw Error('Import cancelled');
+      const page=await pdf.getPage(i);
+      const content=await page.getTextContent();
+      const joined=(content.items||[]).map(t=>String(t.str||'')).join(' ');
+      const lineText=(content.items||[]).map(t=>String(t.str||'')).join('\n');
+      const fromText=extractDocumentSerials(lineText);
+      if(fromText.length) {results.push(...fromText); rawPages.push(lineText); continue;}
+      setBulkStatus(`Scanning page ${i} of ${pdf.numPages} (OCR)…`);
+      const viewport=page.getViewport({scale:2});
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.floor(viewport.width);canvas.height=Math.floor(viewport.height);
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      if(!ctx) throw Error('Cannot prepare PDF page for OCR');
+      await page.render({canvasContext:ctx,viewport}).promise;
+      if(!ocrWorker) ocrWorker=await createLocalOcrWorker();
+      const scanned=await ocrCanvasOrImage(canvas,ocrWorker);
+      results.push(...extractDocumentSerials(scanned));rawPages.push(scanned||joined);
+      canvas.width=canvas.height=0;
+    }
+    return {items:uniqueBulk(results).items,raw:rawPages.join('\n'),note:'Verify OCR/text selection carefully against the original document.'};
+  } finally {
+    if(ocrWorker) await ocrWorker.terminate();
+    await documentTask.destroy();
+  }
+}
+
+async function handleBulkInputFile(file,type) {
+  if(!isAdmin || !file) return;
+  if(file.size>BULK_MAX_FILE_BYTES) return setBulkStatus('File exceeds 15 MB. Split it into smaller files.',true);
+  const epoch=bulkImportEpoch;
+  $('bulkSerialReview').classList.add('hidden');
+  setBulkStatus(type==='excel'?'Reading Excel/CSV file…':'Reading delivery note…');
+  const choose=$('bulkExcelFile');const scan=$('bulkDocumentFile');
+  if(choose) choose.disabled=true;
+  if(scan) scan.disabled=true;
+  try {
+    const data=type==='excel'?await parseExcelImport(file):await parseDocumentImport(file,epoch);
+    if(epoch!==bulkImportEpoch || !productDialog.open) return;
+    if(!data.items.length && data.raw) {
+      $('bulkReviewText').value=data.raw.slice(0,12000);
+      $('bulkSerialReview').classList.remove('hidden');
+      updateBulkReviewCount();
+      setBulkStatus('No clear serial numbers were recognized. Review and replace the text with the correct serial numbers, one per line.',true);
+      return;
+    }
+    showBulkSerialPreview(data.items,file.name,data.note||'');
+  } catch(err) {
+    if(epoch===bulkImportEpoch) setBulkStatus(err.message||'Unable to read file. Try Paste Serials.',true);
+    console.error('Serial import failed:',err);
+  } finally {
+    if(choose){choose.disabled=false;choose.value='';}
+    if(scan){scan.disabled=false;scan.value='';}
+  }
+}
+
 function openAdd() {
   if (!isAdmin) return loginDialog.showModal();
+  resetBulkImport();
   $('productForm').reset();
   $('productId').value = '';
   $('formTitle').textContent = 'Add item + serials';
@@ -876,6 +1195,7 @@ function openAdd() {
 function editProduct(id) {
   const p = products.find(x => x.id === id);
   if (!p || !isAdmin) return;
+  resetBulkImport();
   $('productId').value = p.id;
   $('pName').value = p.name || '';
   $('pDesc').value = p.description || '';
@@ -1544,5 +1864,12 @@ $('deliveryNoteForm')?.addEventListener('submit', submitDeliveryNote);
 
 $('pSerials')?.addEventListener('input', syncProductQuantityFromSerials);
 $('pQty')?.addEventListener('change', adjustEditSerialQuantity);
+$('bulkPastePreview')?.addEventListener('click',previewPastedSerials);
+$('bulkApplyBtn')?.addEventListener('click',applyReviewedSerials);
+$('bulkCancelBtn')?.addEventListener('click',cancelBulkReview);
+$('bulkReviewText')?.addEventListener('input',updateBulkReviewCount);
+$('bulkExcelFile')?.addEventListener('change',e=>handleBulkInputFile(e.target.files[0],'excel'));
+$('bulkDocumentFile')?.addEventListener('change',e=>handleBulkInputFile(e.target.files[0],'document'));
+$('productDialog')?.addEventListener('close',()=>{bulkImportEpoch++;});
 
 boot();

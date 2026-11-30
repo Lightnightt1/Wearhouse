@@ -101,6 +101,26 @@ SN-000002"></textarea><small class="field-note">For a new product, add every phy
     <button type="button" class="smallbtn edit-serial-add" onclick="addEditSerialRow()">＋ Add serial number</button>
     <p class="field-note" id="editSerialStatus" aria-live="polite"></p>
   </section>
+  <section id="bulkSerialTools" class="bulk-serial-tools" aria-label="Bulk serial number import">
+    <div class="bulk-serial-heading"><strong>Bulk serial import</strong><span class="pill">Excel · Paste · Delivery note</span></div>
+    <p class="field-note">Add many serial numbers at once. Existing serials and delivery history are kept unchanged.</p>
+    <div class="bulk-import-choices">
+      <label class="smallbtn bulk-file-label" for="bulkExcelFile">▦ Import Excel / CSV<input id="bulkExcelFile" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+      <label class="smallbtn bulk-file-label" for="bulkDocumentFile">▤ Scan delivery note<input id="bulkDocumentFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp" hidden></label>
+    </div>
+    <label class="bulk-paste-label">Or paste serial numbers
+      <textarea id="bulkSerialPaste" rows="3" placeholder="SN00123456&#10;SN00123457&#10;SN00123458"></textarea>
+    </label>
+    <button type="button" id="bulkPastePreview" class="smallbtn bulk-preview-action">Preview pasted serials</button>
+    <p class="field-note bulk-help">For Excel, put serials under a column named "Serial Number". PDF/image recognition is approximate: review every number before adding. Files are processed in your browser.</p>
+    <p id="bulkImportStatus" class="field-note bulk-status" role="status" aria-live="polite"></p>
+    <div id="bulkSerialReview" class="bulk-review hidden">
+      <div class="bulk-review-heading"><strong>Review before adding</strong><span id="bulkReviewCount" class="pill">0 detected</span></div>
+      <p class="field-note">Check, correct or remove any serial. Nothing is saved until you click <b>Save item</b>.</p>
+      <textarea id="bulkReviewText" spellcheck="false" rows="6" aria-label="Review imported serial numbers"></textarea>
+      <div class="bulk-review-actions"><button type="button" id="bulkApplyBtn" class="smallbtn bulk-apply">＋ Add reviewed serials</button><button type="button" id="bulkCancelBtn" class="smallbtn">Cancel preview</button></div>
+    </div>
+  </section>
   <div class="twocol"><label>Category<input id="pCat" maxlength="60" placeholder="General"></label><label>Price (OMR)<input id="pPrice" type="number" min="0" step=".01" placeholder="0.00"></label></div>
   <label>Product image<input id="pImageFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><small class="field-note">PNG, JPG, WEBP or GIF · max 5 MB</small></label>
   <label>Or image URL<input id="pImage" placeholder="https://..."></label><div id="imagePreview" class="image-preview hidden"></div>
@@ -161,5 +181,5 @@ SN-000002"></textarea><small class="field-note">For a new product, add every phy
   <button class="primary" id="submitDeliveryNoteBtn">Upload evidence · Complete order</button><p id="deliveryNoteMsg" class="error"></p>
 </form></dialog>
 
-<script src="config.js?v=18"></script><script src="app.js?v=20"></script>
+<script src="config.js?v=18"></script><script src="app.js?v=25"></script>
 </body></html>

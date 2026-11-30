@@ -707,6 +707,7 @@ function warehouseOrderCard(o) {
     if (o.status==='approved_for_delivery') actions += `<button class="smallbtn" onclick="openWarehouseDeliveryProof('${o.id}')">Upload ${o.service_type==='delivery_installation'?'installation photos & document':'delivery document'}</button>`;
     if (['delivery_note_submitted','completed'].includes(o.status)) actions += `<button class="smallbtn" onclick="viewBatchDeliveryEvidence('${o.current_batch_id}')">View proof</button>`;
   }
+  if (o.status === 'completed' && (isAdmin || isDelivery())) actions += `<button class="smallbtn certificate-btn" onclick="openCompletionCertificate('${o.id}')">▣ Completion Certificate</button>`;
   return `<article class="delivery-card glass"><div class="delivery-top"><div><small class="section-label">MANAGER-CREATED ORDER</small><h3>${required.reduce((a,l)=>a+1,0)} product type(s) · ${esc(o.destination)}</h3></div><span class="delivery-status ${esc(o.status)}">${esc(statusLabel(o.status))}</span></div>
   <div class="delivery-grid">${isAdmin?`<div><small>Delivery employee</small><b>${esc(driver?.full_name||driver?.email||o.driver_id)}</b></div>`:''}<div><small>Service</small><b>${o.service_type==='delivery_installation'?'Delivery + installation':'Delivery only'}</b></div><div><small>Recipient</small><b>${esc(o.recipient||'—')}</b></div><div><small>Delivery date</small><b>${esc(o.delivery_date)}</b></div><div><small>Created</small><b>${timeAgo(o.created_at)}</b></div></div>
   <div class="delivery-copy"><b>Items requested by manager</b><div class="delivery-serial-list">${required.map(x=>`<span class="pill">${esc(x)}</span>`).join('')}</div></div>
@@ -1885,5 +1886,163 @@ $('bulkReviewText')?.addEventListener('input',updateBulkReviewCount);
 $('bulkExcelFile')?.addEventListener('change',e=>handleBulkInputFile(e.target.files[0],'excel'));
 $('bulkDocumentFile')?.addEventListener('change',e=>handleBulkInputFile(e.target.files[0],'document'));
 $('productDialog')?.addEventListener('close',()=>{bulkImportEpoch++;});
+
+
+// A printable completion certificate based on the customer's template.  It is
+// available only for completed manager-created orders.  Project/client metadata
+// is stored per order, while items, serials and dates stay read-only live data.
+let activeCertificateOrderId = null;
+const certificateImageUrl = file => new URL(file, window.location.href).href;
+const certificateOrder = () => warehouseOrders.find(o => o.id === activeCertificateOrderId);
+const certificateFields = [
+  'project_name','client_name','client_contact','client_phone','commissioning_date','remarks'
+];
+function certificateDraft() {
+  const details={};
+  for (const name of certificateFields) details[name]=($('cc_'+name)?.value||'').trim();
+  details.show_omantel=!!$('cc_show_omantel')?.checked;
+  return details;
+}
+function certificateFieldsForOrder(order) {
+  const d=order?.certificate_details||{};
+  return {
+    project_name:d.project_name||'',
+    client_name:d.client_name||'',
+    client_contact:d.client_contact ?? order?.recipient ?? '',
+    client_phone:d.client_phone||'',
+    commissioning_date:d.commissioning_date||order?.delivery_date||'',
+    remarks:d.remarks||'',
+    show_omantel:d.show_omantel !== false
+  };
+}
+function certificateDateDisplay(date) {
+  if (!date) return '—';
+  const m=String(date).slice(0,10).match(/^(\d{4})-(\d\d)-(\d\d)$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : esc(date);
+}
+function certificateCompletedDate(o) {
+  const first=deliveryRequests.find(r=>r.batch_id===o.current_batch_id);
+  const date=o.completed_at||first?.completed_at||first?.delivered_at||o.delivery_date;
+  if (!date) return '—';
+  if (/^\d{4}-\d\d-\d\d$/.test(date)) return certificateDateDisplay(date);
+  try {return new Date(date).toLocaleDateString('en-GB',{timeZone:'Asia/Muscat'});}
+  catch {return certificateDateDisplay(date);}
+}
+function certificateDocument(order,details) {
+  const related=deliveryRequests.filter(r=>r.batch_id && r.batch_id===order.current_batch_id);
+  const rows=(order.lines||[]).map(l=>{
+    const p=products.find(x=>x.id===l.product_id);
+    const names=related.filter(r=>r.product_id===l.product_id)
+      .map(r=>r.inventory_units?.serial_number||serials.find(x=>x.id===r.unit_id)?.serial_number)
+      .filter(Boolean);
+    return {name:p?.name||'Product',quantity:l.quantity,serials:names};
+  });
+  const installation=order.service_type==='delivery_installation';
+  const completed=certificateCompletedDate(order);
+  const certNo=String(order.id||'').slice(0,8).toUpperCase();
+  const documentNote=related.find(r=>r.delivery_note_url);
+  const photoCount=Math.max(0,...related.map(r=>(r.delivery_photo_paths||[]).length));
+  const omantel=details.show_omantel ? `<img class="partner-logo" src="${esc(certificateImageUrl('completion-omantel-logo.jpg'))}" alt="Omantel">` : '<span></span>';
+  const deliverables=rows.map(r=>`<li><span><b>(${String(r.quantity).padStart(2,'0')})</b> ${esc(r.name)}</span>${r.serials.length?`<small>Serials: ${esc(r.serials.join(', '))}</small>`:''}</li>`).join('')||'<li>No products recorded</li>';
+  const docLabel=documentNote?.delivery_note_number?.trim()||'Uploaded document';
+  const attachments=`<li>Signed delivery document: ${esc(docLabel)}</li>${installation?`<li>Installation photographs: ${photoCount}</li>`:''}`;
+  const bodyText=installation
+    ? 'The deliverables listed above were recorded as delivered and installed at the specified location.'
+    : 'The deliverables listed above were recorded as delivered at the specified location.';
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Completion Certificate · ${esc(certNo)}</title>
+<style>
+@page{size:A4;margin:12mm}*{box-sizing:border-box}html,body{margin:0;background:#eef1f4;font-family:Arial,Helvetica,sans-serif;color:#181d23}body{font-size:11pt;line-height:1.48}.sheet{width:186mm;min-height:267mm;background:#fff;margin:16px auto;padding:14mm 12mm 12mm;box-shadow:0 10px 42px #101d2921;position:relative}.logos{display:flex;justify-content:space-between;align-items:center;min-height:26mm}.partner-logo{width:38mm;max-height:24mm;object-fit:contain;object-position:left center}.waves-logo{width:42mm;max-height:28mm;object-fit:contain;object-position:right center}.doc-title{text-align:center;color:#537bb6;font-size:20pt;font-weight:400;margin:0 0 9mm}.project{text-align:center;font-size:12pt;margin:0 0 14mm}.meta{display:grid;grid-template-columns:1fr 1fr;column-gap:16mm;row-gap:6mm;margin-bottom:16mm;font-size:10.5pt}.meta p{margin:0;overflow-wrap:anywhere}.meta p:nth-child(even){text-align:right}.summary{border:1px solid #323232;min-height:38mm;padding:5mm 7mm;page-break-inside:avoid}.summary h2{text-align:center;font-size:10.5pt;margin:0 0 4mm}.summary ul{margin:0;padding-left:9mm;list-style-type:none}.summary li{padding:2mm 0;border-bottom:1px solid #eee}.summary li:last-child{border:none}.summary small{display:block;color:#445766;font-size:8.5pt;margin:1mm 0 0 7mm;overflow-wrap:anywhere}.statement{margin:16mm 8mm 7mm;line-height:1.6;text-align:justify;font-size:10.3pt;overflow-wrap:anywhere}.statement p{margin:0 0 3mm}.notes{margin:3mm 8mm 8mm;white-space:pre-wrap;font-size:10.3pt;overflow-wrap:anywhere}.attachments{margin:9mm 8mm}.attachments h3{font-size:10pt;margin:0 0 4mm}.attachments ul{margin:0;padding-left:6mm;font-size:9.5pt}.signatures{margin-top:13mm;border-top:1px solid #444;padding-top:3mm;display:grid;grid-template-columns:1.25fr 1fr 1.3fr 1fr;gap:5mm;page-break-inside:avoid}.signature{text-align:center}.signature b{display:block;font-size:9pt}.signature span{display:block;border-bottom:1px dashed #666;height:20mm}.fineprint{margin:7mm 8mm 0;color:#6c7581;font-size:8pt}.footer{text-align:left;color:#7d8390;font-size:8pt;margin-top:20mm;padding-top:2mm;border-top:1px solid #e5e5e5}.ref{color:#7d8390;font-size:8pt;text-align:right;margin-top:3mm}
+@media print{html,body{background:white}.sheet{width:auto;min-height:0;margin:0;padding:0;box-shadow:none}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}.logos{margin-top:0}.footer{margin-top:15mm}}
+@media screen and (max-width:800px){.sheet{width:min(100%,186mm);min-height:0;margin:0;padding:14px 10px;box-shadow:none}.meta{grid-template-columns:1fr;row-gap:2mm}.meta p:nth-child(even){text-align:left}.logos{min-height:22mm}.partner-logo{width:30mm}.waves-logo{width:36mm}.doc-title{font-size:17pt}}
+</style></head><body><article class="sheet">
+<header class="logos">${omantel}<img class="waves-logo" src="${esc(certificateImageUrl('completion-waves-logo.jpg'))}" alt="Waves Technology and Services"></header>
+<h1 class="doc-title">Completion Certificate</h1>
+<p class="project"><strong>Project Name:</strong> ${esc(details.project_name||'—')}</p>
+<div class="meta"><p><b>Client:</b> ${esc(details.client_name||'—')}</p><p><b>Commissioning Date:</b> ${certificateDateDisplay(details.commissioning_date)}</p><p><b>Client Contact:</b> ${esc(details.client_contact||'—')}</p><p><b>Tel:</b> ${esc(details.client_phone||'—')}</p><p><b>Delivery Location:</b> ${esc(order.destination||'—')}</p><p><b>Completion Date:</b> ${esc(completed)}</p></div>
+<section class="summary"><h2>Summary of Deliverables</h2><ul>${deliverables}</ul></section>
+<div class="statement"><p>${esc(bodyText)} The delivery was recorded as completed on ${esc(completed)} at ${esc(order.destination||'the delivery address')}.</p><p>Supporting delivery evidence has been uploaded to the Wearhouse system. Customer acknowledgement may be recorded by signing in the designated space below.</p></div>
+${details.remarks?`<div class="notes"><b>Additional Notes:</b> ${esc(details.remarks)}</div>`:''}
+<section class="attachments"><h3>Attachments If Any:</h3><ul>${attachments}</ul></section>
+<div class="signatures"><div class="signature"><b>Company Name</b><span></span></div><div class="signature"><b>Name</b><span></span></div><div class="signature"><b>Signature</b><span></span></div><div class="signature"><b>Date</b><span></span></div></div>
+<p class="fineprint">Signature fields are intentionally blank until signed by the appropriate representative.</p>
+<footer class="footer">Waves Technology and Services <span style="float:right">Order ref: ${esc(certNo)}</span></footer>
+</article></body></html>`;
+}
+function refreshCompletionCertificatePreview() {
+  const order=certificateOrder();
+  if (!order || order.status!=='completed') return;
+  $('completionCertificatePreview').srcdoc=certificateDocument(order,certificateDraft());
+  const msg=$('completionCertificateMsg');
+  if (msg && isAdmin) msg.textContent='Preview updated · Save to keep these details with this order.';
+}
+function openCompletionCertificate(orderId) {
+  if (!isStaff()) return;
+  const o=warehouseOrders.find(x=>x.id===orderId);
+  if (!o || o.status!=='completed') return toast('Certificates are available only for completed orders.','error');
+  activeCertificateOrderId=o.id;
+  const fields=certificateFieldsForOrder(o);
+  for (const key of certificateFields) $('cc_'+key).value=fields[key]||'';
+  $('cc_show_omantel').checked=fields.show_omantel;
+  $('completionCertificateMsg').textContent = isAdmin
+    ? 'Enter project and client information, then save and print.'
+    : 'This certificate is read-only. Ask the manager to add missing client details.';
+  $('completionCertificateEditable').disabled=!isAdmin;
+  $('completionCertificateSaveBtn').classList.toggle('hidden',!isAdmin);
+  refreshCompletionCertificatePreview();
+  completionCertificateDialog.showModal();
+}
+async function saveCompletionCertificate(e) {
+  if (e) e.preventDefault();
+  if (!isAdmin) return false;
+  const o=certificateOrder();
+  if (!o || o.status!=='completed') return false;
+  const details=certificateDraft();
+  const btn=$('completionCertificateSaveBtn');
+  busy(btn,true,'Saving…');
+  try {
+    const {data,error}=await sb.rpc('warehouse_save_completion_certificate',{p_order_id:o.id,p_details:details});
+    if (error) throw error;
+    o.certificate_details=data||details;
+    $('completionCertificateMsg').textContent='Details saved to this delivery successfully.';
+    return true;
+  } catch(err) {
+    $('completionCertificateMsg').textContent=err.message||'Could not save certificate details.';
+    return false;
+  } finally {busy(btn,false);}
+}
+async function printCompletionCertificate() {
+  const o=certificateOrder();
+  if (!o || o.status!=='completed') return;
+  const details=certificateDraft();
+  if (!details.project_name || !details.client_name) {
+    $('completionCertificateMsg').textContent='Enter Project Name and Client before printing.';
+    return;
+  }
+  // Open synchronously on click to avoid the browser's popup blocker.
+  const windowForPrint=window.open('','_blank');
+  if (!windowForPrint) {
+    $('completionCertificateMsg').textContent='Allow pop-ups for this site to print the certificate.';
+    return;
+  }
+  if (isAdmin) {
+    const saved=await saveCompletionCertificate();
+    if (!saved) {windowForPrint.close();return;}
+  }
+  windowForPrint.document.open();
+  windowForPrint.document.write(certificateDocument(o,details));
+  windowForPrint.document.close();
+  windowForPrint.focus();
+  // Print after both template logos have loaded. The user can also press Ctrl+P.
+  const popupImages=[...windowForPrint.document.images];
+  Promise.all(popupImages.map(img=>img.complete ? Promise.resolve() : new Promise(resolve=>{
+    img.addEventListener('load',resolve,{once:true});
+    img.addEventListener('error',resolve,{once:true});
+  }))).then(()=>setTimeout(()=>{if (!windowForPrint.closed) windowForPrint.print();},350));
+}
+$('completionCertificateForm')?.addEventListener('submit',saveCompletionCertificate);
+$('completionCertificateForm')?.addEventListener('input',refreshCompletionCertificatePreview);
+$('completionCertificateForm')?.addEventListener('change',refreshCompletionCertificatePreview);
+$('completionCertificatePrintBtn')?.addEventListener('click',printCompletionCertificate);
+$('completionCertificateDialog')?.addEventListener('close',()=>{activeCertificateOrderId=null;});
 
 boot();

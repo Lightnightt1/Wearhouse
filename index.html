@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="icon" type="image/png" href="favicon.png?v=24">
-<link rel="stylesheet" href="styles.css?v=25">
+<link rel="stylesheet" href="styles.css?v=26">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -78,6 +78,25 @@
 
 <dialog id="themeDialog"><div class="modal glass theme-modal"><button type="button" class="close" id="themeClose" aria-label="Close">×</button><div class="theme-heading"><span class="theme-heading-icon"><svg class="icon"><use href="#i-palette"></use></svg></span><div><span class="eyebrow">PERSONAL APPEARANCE</span><h2>Color studio</h2><p class="theme-help">Choose your four colors.</p></div></div><div class="theme-section-title"><span>COLOR CONTROLS</span><small>Choose each layer independently</small></div><div class="theme-fields"><label class="theme-field"><span class="theme-swatch-copy"><b>Text</b><small>Headings and readable content</small></span><input id="themeTextColor" type="color" value="#f4ffff" aria-label="Text color"></label><label class="theme-field"><span class="theme-swatch-copy"><b>Background</b><small>Main workspace surface</small></span><input id="themeBgColor" type="color" value="#052a30" aria-label="Background color"></label><label class="theme-field"><span class="theme-swatch-copy"><b>Glow</b><small>Highlights and soft lighting</small></span><input id="themeAccentColor" type="color" value="#aaffef" aria-label="Glow color"></label><label class="theme-field"><span class="theme-swatch-copy"><b>Logos &amp; icons</b><small>Navigation and interface icons</small></span><input id="themeSurfaceColor" type="color" value="#aaffef" aria-label="Logos and icons color"></label></div><div class="theme-actions"><button type="button" class="secondary" id="themeReset">Reset defaults</button><button type="button" class="primary" id="themeSave">Save appearance</button></div><p id="themeMsg" class="error"></p></div></dialog>
 <dialog id="deliveryEvidenceDialog"><div class="modal glass evidence-modal"><button type="button" class="close" onclick="deliveryEvidenceDialog.close()">×</button><span class="eyebrow">DELIVERY EVIDENCE</span><h2>Delivery proof.</h2><div id="deliveryEvidenceContent">Loading evidence…</div></div></dialog>
+
+<dialog id="completionCertificateDialog" class="completion-certificate-dialog"><div class="modal glass completion-certificate-modal">
+  <button type="button" class="close" onclick="completionCertificateDialog.close()" aria-label="Close certificate">×</button>
+  <span class="eyebrow">COMPLETED ORDERS · DOCUMENTS</span><h2>Completion Certificate</h2>
+  <p>Generate a certificate in the same layout as your example. Delivery items, quantities and serials are filled in from the order automatically.</p>
+  <form id="completionCertificateForm">
+    <fieldset id="completionCertificateEditable" class="completion-certificate-fields">
+      <div class="twocol"><label>Project Name<input id="cc_project_name" maxlength="160" placeholder="Project name"></label><label>Client<input id="cc_client_name" maxlength="160" placeholder="Client company / department"></label></div>
+      <div class="twocol"><label>Client Contact<input id="cc_client_contact" maxlength="160" placeholder="Customer contact"></label><label>Tel<input id="cc_client_phone" maxlength="60" placeholder="Contact number"></label></div>
+      <label>Commissioning Date<input id="cc_commissioning_date" type="date"></label>
+      <label>Additional notes (optional)<textarea id="cc_remarks" maxlength="1500" rows="2" placeholder="Additional details for this completed order"></textarea></label>
+      <label class="certificate-toggle"><input id="cc_show_omantel" type="checkbox" checked> Include Omantel logo on this certificate</label>
+    </fieldset>
+    <div class="completion-certificate-actions"><button id="completionCertificateSaveBtn" type="submit" class="secondary">Save certificate details</button><button id="completionCertificatePrintBtn" type="button" class="primary">Print / Save as PDF</button></div>
+    <p id="completionCertificateMsg" class="field-note" role="status"></p>
+  </form>
+  <div class="completion-certificate-preview-label">CERTIFICATE PREVIEW · A4</div>
+  <iframe id="completionCertificatePreview" title="Completion certificate preview" class="completion-certificate-preview"></iframe>
+</div></dialog>
 
 <dialog id="loginDialog"><form id="loginForm" class="modal glass">
   <button type="button" class="close" onclick="loginDialog.close()">×</button><span class="eyebrow">WAREHOUSE STAFF</span><h2>Welcome back.</h2><p>Sign in with an administrator or delivery account.</p>
@@ -181,5 +200,5 @@ SN-000002"></textarea><small class="field-note">For a new product, add every phy
   <button class="primary" id="submitDeliveryNoteBtn">Upload evidence · Complete order</button><p id="deliveryNoteMsg" class="error"></p>
 </form></dialog>
 
-<script src="config.js?v=18"></script><script src="app.js?v=25"></script>
+<script src="config.js?v=18"></script><script src="app.js?v=26"></script>
 </body></html>

@@ -2317,3 +2317,21 @@ html, body {
   font-size: 11px;
   font-weight: 500;
 }
+
+/* Completion Certificate: controls match Wearhouse glass UI, printable sheet stays white. */
+.completion-certificate-dialog{width:min(1080px,95vw);max-width:95vw;max-height:95vh;padding:0;background:transparent;border:0;color:var(--ink);overflow:auto}
+.completion-certificate-modal{width:100%;max-width:none;padding:28px;border-radius:24px}
+.completion-certificate-modal>p{max-width:760px;line-height:1.5;color:var(--muted)}
+.completion-certificate-fields{border:0;margin:0;padding:0;min-width:0}
+.completion-certificate-fields:disabled{opacity:.8}
+.completion-certificate-fields label{display:block}
+.completion-certificate-fields .twocol{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.completion-certificate-fields textarea{width:100%;resize:vertical}
+.completion-certificate-actions{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0 8px}
+.completion-certificate-actions .primary,.completion-certificate-actions .secondary{min-width:180px}
+.completion-certificate-preview-label{font-size:11px;letter-spacing:.17em;color:var(--muted);font-weight:800;margin:18px 0 8px}
+.completion-certificate-preview{display:block;width:100%;height:min(70vh,850px);border:1px solid var(--line);border-radius:14px;background:#f1f3f6}
+.completion-certificate-modal .certificate-toggle{display:flex;align-items:center;gap:10px;margin-top:10px}
+.completion-certificate-modal .certificate-toggle input{width:18px;height:18px;flex:none}
+.certificate-btn{border-color:rgba(133,232,255,.42)!important;color:#b6f6ff!important}
+@media(max-width:690px){.completion-certificate-modal{padding:20px 14px}.completion-certificate-fields .twocol{grid-template-columns:1fr;gap:0}.completion-certificate-preview{height:520px}.completion-certificate-actions button{width:100%}}
